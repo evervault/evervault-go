@@ -8,7 +8,9 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/evervault/evervault-go"
 	"github.com/evervault/evervault-go/attestation"
@@ -87,7 +89,7 @@ func TestCageClient(t *testing.T) {
 
 	t.Log("making request", cage)
 
-	resp, err := cageClient.Do(req)
+	resp, err := doWithRetry(t, cageClient, req)
 	require.NoError(t, err)
 
 	defer func () {
@@ -129,7 +131,7 @@ func TestCagePartialPCR(t *testing.T) {
 
 	t.Log("making request", cage)
 
-	resp, err := cageClient.Do(req)
+	resp, err := doWithRetry(t, cageClient, req)
 	require.NoError(t, err)
 
 	defer func () {
@@ -187,7 +189,7 @@ func TestCagePartialPCRProvider(t *testing.T) {
 
 	t.Log("making request", cage)
 
-	resp, err := cageClient.Do(req)
+	resp, err := doWithRetry(t, cageClient, req)
 	require.NoError(t, err)
 
 	defer func () {
@@ -225,7 +227,7 @@ func TestCageFailsOnPartialIncorrectPCRProvider(t *testing.T) {
 
 	t.Log("making request", cage)
 
-	resp, err := cageClient.Do(req)
+	resp, err := doWithRetry(t, cageClient, req)
 	if resp != nil {
 		bodyCloseErr := resp.Body.Close()
 		if bodyCloseErr != nil {
@@ -256,7 +258,7 @@ func TestCageFailsOnPartialIncorrectPCR(t *testing.T) {
 
 	t.Log("making request", cage)
 
-	resp, err := cageClient.Do(req)
+	resp, err := doWithRetry(t, cageClient, req)
 	if resp != nil {
 		bodyCloseErr := resp.Body.Close()
 		if bodyCloseErr != nil {
@@ -277,4 +279,35 @@ func TestCageRequiresPCR(t *testing.T) {
 
 	_, err = testClient.CagesClient(cage, []attestation.PCRs{})
 	assert.ErrorIs(err, evervault.ErrNoPCRs)
+}
+
+// doWithRetry retries requests that fail during the TLS handshake. The shared
+// synthetic cage sometimes drops connections with EOF when many CI jobs hit it
+// at once. Attestation errors are returned straight away.
+func doWithRetry(t *testing.T, client *http.Client, req *http.Request) (*http.Response, error) {
+	t.Helper()
+
+	const attempts = 3
+
+	var (
+		resp *http.Response
+		err  error
+	)
+
+	for attempt := 1; attempt <= attempts; attempt++ {
+		resp, err = client.Do(req)
+		if err == nil || !strings.Contains(err.Error(), "error connecting to cage") || attempt == attempts {
+			return resp, err
+		}
+
+		t.Logf("attempt %d failed, retrying: %s", attempt, err)
+		time.Sleep(time.Duration(attempt) * time.Second)
+
+		body, bodyErr := req.GetBody()
+		require.NoError(t, bodyErr)
+
+		req.Body = body
+	}
+
+	return resp, err
 }
