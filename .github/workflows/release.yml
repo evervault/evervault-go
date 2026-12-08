@@ -15,6 +15,11 @@ jobs:
     - name: Get tags
       run: git fetch --tags origin
 
+    - name: Set up Node
+      uses: actions/setup-node@v7
+      with:
+        node-version: 24
+
     - name: Install Dependencies
       run: |
         npm install
@@ -23,16 +28,14 @@ jobs:
       id: changesets
       uses: changesets/action@v2
       with:
-        title: 'New Release'
-        commit: 'Release new version'
-        version: npm run version
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        pr-title: 'New Release'
+        commit-message: 'Release new version'
+        version-script: npm run version
 
     - name: Create new release
-      if: steps.changesets.outputs.hasChangesets == 'false'
+      if: steps.changesets.outputs.has-changesets == 'false'
       run: |
-        npx changeset tag && git push origin --tags
+        npx changeset git-tag && git push origin --tags
         COMMIT_TAG=$(git tag --points-at HEAD)
         if [ -n "$COMMIT_TAG" ]; then
           echo "A tag is attached to HEAD. Creating a new release..."
