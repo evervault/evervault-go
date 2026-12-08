@@ -62,7 +62,7 @@ func TestEnclaveClient(t *testing.T) {
 
 	t.Log("making request", enclave)
 
-	resp, err := client.Do(req)
+	resp, err := doWithRetry(t, client, req)
 	require.NoError(t, err)
 
 	defer func () {
@@ -104,7 +104,7 @@ func TestEnclavePartialPCR(t *testing.T) {
 
 	t.Log("making request", enclave)
 
-	resp, err := enclaveClient.Do(req)
+	resp, err := doWithRetry(t, enclaveClient, req)
 	require.NoError(t, err)
 
 	defer func () {
@@ -142,7 +142,7 @@ func TestEnclavePartialPCRProvider(t *testing.T) {
 
 	t.Log("making request", enclave)
 
-	resp, err := enclaveClient.Do(req)
+	resp, err := doWithRetry(t, enclaveClient, req)
 	require.NoError(t, err)
 
 	defer func () {
@@ -180,7 +180,7 @@ func TestEnclaveFailsOnPartialIncorrectPCRProvider(t *testing.T) {
 
 	t.Log("making request", enclave)
 
-	resp, err := enclaveClient.Do(req)
+	resp, err := doWithRetry(t, enclaveClient, req)
 	if resp != nil {
 		bodyCloseErr := resp.Body.Close()
 		if bodyCloseErr != nil {
@@ -211,7 +211,7 @@ func TestEnclaveFailsOnPartialIncorrectPCR(t *testing.T) {
 
 	t.Log("making request", enclave)
 
-	resp, err := enclaveClient.Do(req)
+	resp, err := doWithRetry(t, enclaveClient, req)
 	if resp != nil {
 		bodyCloseErr := resp.Body.Close()
 		if bodyCloseErr != nil {
