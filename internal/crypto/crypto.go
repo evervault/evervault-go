@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/ecdh"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -18,13 +19,22 @@ import (
 )
 
 const (
-	nonceSize      = 12
+	nonceSize = 12
+	// The DER encoding of a SubjectPublicKeyInfo with explicit curve parameters, up to the public key bytes.
 	p256ANS1Prefix = "3082014b3082010306072a8648ce3d02013081f7020101302c06072a8648ce3d0101022100ffffffff000000010000" +
 		"00000000000000000000ffffffffffffffffffffffff305b0420ffffffff00000001000000000000000000000000fffffffffffffffff" +
 		"ffffffc04205ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b031500c49d360886e704936a6678e1139d" +
 		"26b7819f7e900441046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0" +
 		"f9e162bce33576b315ececbb6406837bf51f5022100ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63255102" +
 		"0101034200"
+	p384ANS1Prefix = "308201cc3082016406072a8648ce3d020130820157020101303c06072a8648ce3d0101023100ffffffffffffffffff" +
+		"fffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff307b0430ffffffffffffffffffffff" +
+		"fffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000fffffffc0430b3312fa7e23ee7e4988e056be3f82d" +
+		"19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aef031500a335926aa319a27a1d00896a6773a4827acd" +
+		"ac73046104aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab736" +
+		"17de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f023100ffffffff" +
+		"ffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973020101036200"
+
 	metadataOffsetLength                          = 0x02
 	lengthOfTwoMetadataItems                      = 0x82
 	lengthOfThreeMetadataItems                    = 0x83
@@ -34,12 +44,33 @@ const (
 	binaryRepresentationOfFourByteUnsignedInteger = 0xce
 )
 
+// Curve holds what the client needs to encrypt with one elliptic curve.
+type Curve struct {
+	// ECDH is the curve for key generation and key agreement.
+	ECDH ecdh.Curve
+	// Version is the version segment of an encrypted string.
+	Version string
+	// AADVersionNumber is the low 4 bits of the first byte of the additional authenticated data.
+	AADVersionNumber int
+	asn1Prefix       string
+}
+
+// P256 encrypts with NIST P-256.
+var P256 = Curve{ECDH: ecdh.P256(), Version: "QkTC", AADVersionNumber: 1, asn1Prefix: p256ANS1Prefix}
+
+// P384 encrypts with NIST P-384.
+//
+// TODO(P-384): the version "TODOP384" and the AAD version number 2 are placeholders. The backend has not defined
+// the P-384 ciphertext format yet. Replace them with the values that the backend uses before this ships.
+var P384 = Curve{ECDH: ecdh.P384(), Version: "TODOP384", AADVersionNumber: 2, asn1Prefix: p384ANS1Prefix}
+
 // DeriveKDFAESKey derives an AES key using the given public key and shared ECDH secret.
-func DeriveKDFAESKey(publicKey, sharedECDHSecret []byte) ([]byte, error) {
+// TODO(P-384): confirm the KDF hash for P-384 with the backend. This uses SHA-256 for every curve.
+func DeriveKDFAESKey(curve Curve, publicKey, sharedECDHSecret []byte) ([]byte, error) {
 	padding := []byte{0x00, 0x00, 0x00, 0x01}
 	hash := sha256.New()
 	hexEncodedEphemeralPublicKey := hex.EncodeToString(publicKey)
-	ANS1EncodedPublicKey := p256ANS1Prefix + hexEncodedEphemeralPublicKey
+	ANS1EncodedPublicKey := curve.asn1Prefix + hexEncodedEphemeralPublicKey
 
 	encodedANS1EncodedPublicKey, err := hex.DecodeString(ANS1EncodedPublicKey)
 	if err != nil {
@@ -52,19 +83,23 @@ func DeriveKDFAESKey(publicKey, sharedECDHSecret []byte) ([]byte, error) {
 	return hash.Sum(nil), nil
 }
 
-// CompressPublicKey compresses the given public key.
+// CompressPublicKey compresses the given uncompressed public key (0x04 || X || Y) of any curve.
 func CompressPublicKey(keyToCompress []byte) []byte {
+	coordinateLength := (len(keyToCompress) - 1) / 2 //nolint:mnd
+
 	var prefix byte
-	if keyToCompress[64]%2 == 0 {
+	if keyToCompress[len(keyToCompress)-1]%2 == 0 {
 		prefix = 0x02
 	} else {
 		prefix = 0x03
 	}
 
-	return append([]byte{prefix}, keyToCompress[1:33]...)
+	return append([]byte{prefix}, keyToCompress[1:1+coordinateLength]...)
 }
 
-func CreateV2Aad(datatype datatypes.Datatype, ephemeralPublicKey, appPublicKey []byte) (bytes.Buffer, error) {
+func CreateV2Aad(
+	curve Curve, datatype datatypes.Datatype, ephemeralPublicKey, appPublicKey []byte,
+) (bytes.Buffer, error) {
 	const (
 		shiftAmount = 4
 	)
@@ -77,7 +112,7 @@ func CreateV2Aad(datatype datatypes.Datatype, ephemeralPublicKey, appPublicKey [
 		dataTypeNumber = 2
 	}
 
-	versionNumber := 1
+	versionNumber := curve.AADVersionNumber
 
 	var buffer bytes.Buffer
 
@@ -96,7 +131,7 @@ func CreateV2Aad(datatype datatypes.Datatype, ephemeralPublicKey, appPublicKey [
 
 // EncryptValue encrypts the given value using AES encryption.
 func EncryptValue(
-	aesKey, ephemeralPublicKey, appPublicKey []byte, value, role string, datatype datatypes.Datatype,
+	curve Curve, aesKey, ephemeralPublicKey, appPublicKey []byte, value, role string, datatype datatypes.Datatype,
 ) (string, error) {
 	block, err := aes.NewCipher(aesKey)
 	if err != nil {
@@ -130,14 +165,14 @@ func EncryptValue(
 	buffer.WriteString(value)
 	valueWithMetadata := buffer.Bytes()
 
-	v2Aad, err := CreateV2Aad(datatype, ephemeralPublicKey, appPublicKey)
+	v2Aad, err := CreateV2Aad(curve, datatype, ephemeralPublicKey, appPublicKey)
 	if err != nil {
 		return "", fmt.Errorf("unable to create v2 aad %w", err)
 	}
 
 	ciphertext := aesgcm.Seal(nil, nonce, valueWithMetadata, v2Aad.Bytes())
 
-	return evFormat(ciphertext, nonce, ephemeralPublicKey, datatype), nil
+	return evFormat(curve.Version, ciphertext, nonce, ephemeralPublicKey, datatype), nil
 }
 
 func buildEncodedMetadata(role string) ([]byte, error) {
@@ -255,8 +290,8 @@ func encodeRole(buffer *bytes.Buffer, role string) error {
 }
 
 // evFormat formats the cipher text, IV, public key, and datatype into an "ev" formatted string.
-func evFormat(cipherText, iv, publicKey []byte, datatype datatypes.Datatype) string {
-	formattedString := "ev:QkTC:"
+func evFormat(version string, cipherText, iv, publicKey []byte, datatype datatypes.Datatype) string {
+	formattedString := "ev:" + version + ":"
 
 	if datatype != datatypes.String {
 		if datatype == datatypes.Number {

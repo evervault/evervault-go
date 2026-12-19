@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+
+	"github.com/evervault/evervault-go/internal/crypto"
 )
 
 // Evervault Client.
@@ -18,11 +20,12 @@ import (
 //   - Create Cage clients
 //   - run evervault Functions.
 type Client struct {
-	Config                    Config
-	appUUID                   string
-	apiKey                    string
-	p256PublicKeyUncompressed []byte
-	p256PublicKeyCompressed   []byte
+	Config                   Config
+	appUUID                  string
+	apiKey                   string
+	curve                    crypto.Curve
+	appPublicKeyUncompressed []byte
+	appPublicKeyCompressed   []byte
 }
 
 type KeysResponse struct {
@@ -31,6 +34,8 @@ type KeysResponse struct {
 	EcdhKey                 string `json:"ecdhKey"`
 	EcdhP256Key             string `json:"ecdhP256Key"`
 	EcdhP256KeyUncompressed string `json:"ecdhP256KeyUncompressed"`
+	EcdhP384Key             string `json:"ecdhP384Key"`
+	EcdhP384KeyUncompressed string `json:"ecdhP384KeyUncompressed"`
 }
 
 type clientRequest struct {
@@ -54,23 +59,50 @@ type TokenResponse struct {
 }
 
 func (c *Client) initClient() error {
+	curveName := c.Config.Curve
+	if curveName == "" {
+		curveName = DefaultCurve
+	}
+
+	var curve crypto.Curve
+
+	switch curveName {
+	case CurveP256:
+		curve = crypto.P256
+	case CurveP384:
+		curve = crypto.P384
+	default:
+		return fmt.Errorf("%w: %q", ErrUnsupportedCurve, curveName)
+	}
+
 	keysResponse, err := c.getPublicKey()
 	if err != nil {
 		return err
 	}
 
-	decodedPublicKeyUncompressed, err := base64.StdEncoding.DecodeString(keysResponse.EcdhP256KeyUncompressed)
+	compressed, uncompressed := keysResponse.EcdhP256Key, keysResponse.EcdhP256KeyUncompressed
+	if curveName == CurveP384 {
+		compressed, uncompressed = keysResponse.EcdhP384Key, keysResponse.EcdhP384KeyUncompressed
+	}
+
+	// Do not fall back to another curve: the caller chose this one.
+	if compressed == "" || uncompressed == "" {
+		return fmt.Errorf("%w: %s. To encrypt with another curve, set Config.Curve", ErrMissingCurveKey, curveName)
+	}
+
+	decodedPublicKeyUncompressed, err := base64.StdEncoding.DecodeString(uncompressed)
 	if err != nil {
 		return fmt.Errorf("error decoding uncompressed public key %w", err)
 	}
 
-	decodedPublicKeyCompressed, err := base64.StdEncoding.DecodeString(keysResponse.EcdhP256Key)
+	decodedPublicKeyCompressed, err := base64.StdEncoding.DecodeString(compressed)
 	if err != nil {
 		return fmt.Errorf("error decoding compressed public key %w", err)
 	}
 
-	c.p256PublicKeyUncompressed = decodedPublicKeyUncompressed
-	c.p256PublicKeyCompressed = decodedPublicKeyCompressed
+	c.curve = curve
+	c.appPublicKeyUncompressed = decodedPublicKeyUncompressed
+	c.appPublicKeyCompressed = decodedPublicKeyCompressed
 
 	return nil
 }
