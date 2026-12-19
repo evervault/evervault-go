@@ -6,6 +6,18 @@ import (
 	"time"
 )
 
+// Curve is an elliptic curve that the client can encrypt with.
+type Curve string
+
+const (
+	// CurveP256 is NIST P-256 (prime256v1, secp256r1).
+	CurveP256 Curve = "P-256"
+	// CurveP384 is NIST P-384 (secp384r1).
+	CurveP384 Curve = "P-384"
+	// DefaultCurve is the curve that the client encrypts with when Config.Curve is empty.
+	DefaultCurve = CurveP384
+)
+
 // Config holds the configuration for the Evervault Client.
 type Config struct {
 	EvervaultCaURL             string        // URL for the Evervault CA.
@@ -14,6 +26,7 @@ type Config struct {
 	EvAPIURL                   string        // URL for the Evervault API.
 	CagesPollingInterval       time.Duration // Polling interval for obtaining fresh attestation doc in seconds
 	AttestationPollingInterval time.Duration // Polling interval for obtaining fresh attestation doc in seconds
+	Curve                      Curve         // Curve to encrypt with. If it is empty, the client uses DefaultCurve.
 }
 
 // MakeConfig loads the Evervault client configuration from environment variables.
@@ -26,6 +39,7 @@ func MakeConfig() Config {
 		EvAPIURL:                   getEnvOrDefault("EV_API_URL", "https://api.evervault.com"),
 		CagesPollingInterval:       getAttestationPollingInterval(),
 		AttestationPollingInterval: getAttestationPollingInterval(),
+		Curve:                      DefaultCurve,
 	}
 }
 

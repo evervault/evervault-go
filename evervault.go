@@ -11,7 +11,6 @@
 package evervault
 
 import (
-	"crypto/ecdh"
 	"crypto/rand"
 	"fmt"
 	"strconv"
@@ -53,16 +52,14 @@ func MakeCustomClient(appUUID, apiKey string, config Config) (*Client, error) {
 }
 
 func (c *Client) getAesKeyAndCompressedEphemeralPublicKey() ([]byte, []byte, error) {
-	ephemeralECDHCurve := ecdh.P256()
+	ephemeralECDHCurve := c.curve.ECDH
 
 	ephemeralECDHKey, err := ephemeralECDHCurve.GenerateKey(rand.Reader)
 	if err != nil {
 		return nil, nil, fmt.Errorf("error generating ephemeral curve %w", err)
 	}
 
-	appPublicKeyCurve := ecdh.P256()
-
-	appPubKey, err := appPublicKeyCurve.NewPublicKey(c.p256PublicKeyUncompressed)
+	appPubKey, err := c.curve.ECDH.NewPublicKey(c.appPublicKeyUncompressed)
 	if err != nil {
 		return nil, nil, ErrCryptoKeyImportError
 	}
@@ -75,7 +72,7 @@ func (c *Client) getAesKeyAndCompressedEphemeralPublicKey() ([]byte, []byte, err
 	ephemeralPublicECDHKeyBytes := ephemeralECDHKey.PublicKey().Bytes()
 	compressedEphemeralPublicKey := crypto.CompressPublicKey(ephemeralPublicECDHKeyBytes)
 
-	aesKey, err := crypto.DeriveKDFAESKey(ephemeralPublicECDHKeyBytes, shared)
+	aesKey, err := crypto.DeriveKDFAESKey(c.curve, ephemeralPublicECDHKeyBytes, shared)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -108,7 +105,7 @@ func (c *Client) EncryptStringWithDataRole(value, role string) (string, error) {
 		return "", err
 	}
 
-	return crypto.EncryptValue(aesKey, compressedEphemeralPublicKey, c.p256PublicKeyCompressed, value, role,
+	return crypto.EncryptValue(c.curve, aesKey, compressedEphemeralPublicKey, c.appPublicKeyCompressed, value, role,
 		datatypes.String)
 }
 
@@ -139,7 +136,7 @@ func (c *Client) EncryptIntWithDataRole(value int, role string) (string, error) 
 
 	val := strconv.Itoa(value)
 
-	return crypto.EncryptValue(aesKey, compressedEphemeralPublicKey, c.p256PublicKeyCompressed, val,
+	return crypto.EncryptValue(c.curve, aesKey, compressedEphemeralPublicKey, c.appPublicKeyCompressed, val,
 		role, datatypes.Number)
 }
 
@@ -170,7 +167,7 @@ func (c *Client) EncryptFloat64WithDataRole(value float64, role string) (string,
 
 	val := strconv.FormatFloat(value, 'f', -1, 64)
 
-	return crypto.EncryptValue(aesKey, compressedEphemeralPublicKey, c.p256PublicKeyCompressed, val, role,
+	return crypto.EncryptValue(c.curve, aesKey, compressedEphemeralPublicKey, c.appPublicKeyCompressed, val, role,
 		datatypes.Number)
 }
 
@@ -201,7 +198,7 @@ func (c *Client) EncryptBoolWithDataRole(value bool, role string) (string, error
 
 	val := strconv.FormatBool(value)
 
-	return crypto.EncryptValue(aesKey, compressedEphemeralPublicKey, c.p256PublicKeyCompressed, val, role,
+	return crypto.EncryptValue(c.curve, aesKey, compressedEphemeralPublicKey, c.appPublicKeyCompressed, val, role,
 		datatypes.Boolean)
 }
 
@@ -236,7 +233,7 @@ func (c *Client) EncryptByteArrayWithDataRole(value []byte, role string) (string
 
 	val := string(value)
 
-	return crypto.EncryptValue(aesKey, compressedEphemeralPublicKey, c.p256PublicKeyCompressed, val, role,
+	return crypto.EncryptValue(c.curve, aesKey, compressedEphemeralPublicKey, c.appPublicKeyCompressed, val, role,
 		datatypes.String)
 }
 

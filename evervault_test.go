@@ -432,12 +432,21 @@ func startMockHTTPServer(mockResponse any, contentType string) *httptest.Server 
 
 		ephemeralPublicKey := ephemeralECDHKey.PublicKey().Bytes()
 		compressedEphemeralPublicKey := crypto.CompressPublicKey(ephemeralPublicKey)
+
+		p384Key, err := ecdh.P384().GenerateKey(rand.Reader)
+		if err != nil {
+			log.Printf("error generating key: %s", err)
+		}
+
+		p384PublicKey := p384Key.PublicKey().Bytes()
 		keys := evervault.KeysResponse{
 			TeamUUID:                "test_team_uuid",
 			Key:                     "test_key",
 			EcdhKey:                 "ras_key",
 			EcdhP256Key:             base64.StdEncoding.EncodeToString(compressedEphemeralPublicKey),
 			EcdhP256KeyUncompressed: base64.StdEncoding.EncodeToString(ephemeralPublicKey),
+			EcdhP384Key:             base64.StdEncoding.EncodeToString(crypto.CompressPublicKey(p384PublicKey)),
+			EcdhP384KeyUncompressed: base64.StdEncoding.EncodeToString(p384PublicKey),
 		}
 		writer.Header().Set("Content-Type", "application/json")
 		writer.WriteHeader(http.StatusOK)

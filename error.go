@@ -30,6 +30,13 @@ var ErrAppCredentialsRequired = errors.New("evervault client requires an api key
 // ErrCryptoKeyImportError is returned when the client is unable to the import Keys for crypto.
 var ErrCryptoKeyImportError = errors.New("unable to import crypto key")
 
+// ErrUnsupportedCurve is returned when Config.Curve is not a curve that the client supports.
+var ErrUnsupportedCurve = errors.New("unsupported curve, must be CurveP256 or CurveP384")
+
+// ErrMissingCurveKey is returned when the app's keys do not include a key for the configured curve.
+// The client does not fall back to another curve.
+var ErrMissingCurveKey = errors.New("the app's keys do not include a key for the configured curve")
+
 // ErrCryptoUnableToPerformEncryption is reutrned when the encryption function is unable to encrypt data.
 var ErrCryptoUnableToPerformEncryption = errors.New("unable to perform encryption")
 
